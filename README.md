@@ -17,11 +17,12 @@ semantics.
 
 SentinelIP currently brings together four defensive capabilities:
 
-- **Network Visibility** — authorized private-network discovery, device
+- **Network Visibility** — authorized private and bounded external discovery, device
   inventory, port/service observations, and change history.
 - **Security Monitoring** — SSH event monitoring plus browser and DNS telemetry.
 - **Security Assessment** — deterministic risk findings and conservative CVE
-  correlation.
+  correlation, HTTP/TLS observations, vulnerability intelligence, evidence,
+  and assessment reports.
 - **Threat Review & Correlation** — bounded threat detection, correlation, and
   explicit incident-review records.
 
@@ -36,10 +37,12 @@ attacker identity.
 ## Local dashboard (current `main`)
 
 The Linux development checkout includes a React/Vite dashboard backed by the
-local FastAPI Core. The dashboard offers seven persistent workspace modules:
+local FastAPI Core. The dashboard offers eight persistent workspace modules:
 
 - **Overview** — the four backend-owned event/severity totals, a compact recent
   activity chart, and up to three recent alert previews.
+- **Recon Lab** — authorized assessment workflows, device and service review,
+  HTTP/TLS inspection and history, CVE intelligence, evidence, and reports.
 - **Scope & Discovery** — authorized scope, inventory, discovery and investigation
   entry points.
 - **Remote Sensors** — sensor fleet, management and bounded task workflows.
@@ -54,8 +57,9 @@ uses a sidebar and narrow screens provide a Workspace menu. Hash-based routes
 support direct links and browser Back/Forward without remounting the workspace
 or discarding its form and filter state.
 
-These UI features are included in local source checkpoint `1eec263` and are
-not part of the earlier tagged `v1.0.1` source release. The UI does not imply a
+This documentation describes the development source checkpoint `d69b4e6`
+(2026-11-15), which includes Recon Lab changes beyond the earlier tagged
+`v1.0.1` source release. The UI does not imply a
 packaged Linux or Windows desktop installer.
 
 ## Project documentation
@@ -102,7 +106,7 @@ The current project does not provide:
 - firewall/network reconfiguration
 - browser blocking
 - packet interception or HTTPS MITM
-- external reputation or intelligence lookups
+- arbitrary external reputation lookups or automatic target reputation scoring
 - autonomous agent loops
 - model-generated security actions
 
@@ -114,7 +118,9 @@ network candidates remain untrusted until separately authorized. SentinelIP
 does not support unauthorized or unbounded Internet-wide scanning.
 
 Deterministic SentinelIP services remain authoritative. Optional runtime layers
-do not create new persisted security meaning.
+do not create new persisted security meaning. CVE intelligence refreshes are
+limited to designated NVD, FIRST EPSS, and CISA KEV sources; they are not
+authorization to scan external systems.
 
 ## Network discovery and inventory
 
@@ -123,7 +129,57 @@ The authorization boundary is enforced before discovery activity.
 
 The inventory layer keeps device and service history rather than treating a
 single IP address as permanent device identity. Change detection and risk
-assessment are separate from raw discovery.
+assessment are separate from raw discovery. Nmap execution has bounded runtime
+and output, and scan provenance records provide context for stored observations.
+
+## Recon Lab
+
+Recon Lab is a dedicated defensive assessment workspace. Its source includes
+workflows for authorized scopes, host and port discovery, service identification,
+security findings, CVE review, HTTP/TLS inspection, evidence, and report generation.
+
+### HTTP and TLS observations
+
+HTTP/HTTPS inspection is tied to an authorized scope, device, and observed port.
+The service bounds network operations and response metadata, records selected
+HTTP response information, and does not automatically follow redirects. HTTPS
+inspection uses certificate verification; failed verification is recorded rather
+than treated as a verified certificate observation. Persisted observations can
+be reviewed through the history API and the dashboard.
+
+Relevant implementation: [HTTP inspection](services/http_endpoint_fingerprint.py),
+[observation persistence](services/http_endpoint_observations.py), and
+[history API](api/http_fingerprint.py).
+
+### Vulnerability assessment and intelligence
+
+CVE correlation uses observed service evidence and distinguishes candidate
+matches from verification. Operator-requested intelligence refreshes support:
+
+- **NVD** — CVE metadata, CVSS and available affected-product information.
+- **FIRST EPSS** — estimated probability of exploitation in the next 30 days.
+- **CISA KEV** — catalog membership for vulnerabilities known to have been exploited.
+
+Refresh requests are bounded to five CVE identifiers per request. Results are
+cached with source status and timestamps. External availability and freshness
+can limit coverage. A CVE match, CVSS score, EPSS probability, or KEV entry
+is not proof that an assessed device is vulnerable or compromised.
+
+See [CVE correlation](services/cve_correlation.py) and
+[vulnerability intelligence](services/vulnerability_intelligence.py).
+
+### Evidence and assessment workflow
+
+A typical authorized workflow is to define scope, discover assets and services,
+review stored observations and findings, inspect relevant HTTP/TLS endpoints,
+review CVE candidates and cached intelligence, attach relevant evidence, and
+export an assessment report for human review. Evidence includes operator-added
+images and descriptions through the scope-checked Recon evidence API.
+Recommendations are drawn from stored findings; no automated remediation or
+successful exploitation is implied.
+
+See [evidence API](api/recon_evidence.py) and
+[assessment report API](api/recon_assessment_report.py).
 
 ## Telemetry
 
@@ -195,7 +251,14 @@ and security interpretation.
 ## Reports
 
 SentinelIP can generate filtered CSV, JSON, and PDF security reports from
-persisted data.
+persisted data. Recon Lab additionally provides scope-specific assessment
+exports in PDF, editable DOCX, and self-contained HTML.
+
+Assessment exports include stored device and service observations, findings,
+CVE match and verification status, available cached intelligence, HTTP/TLS
+observations, linked evidence, recommendations, and coverage limitations.
+Reports reflect stored evidence at generation time, not a new scan or proof
+of security. See [assessment exporters](services/recon_assessment_exports.py).
 
 Generated reports and local runtime databases are development/runtime artifacts,
 not source-of-truth project code.
@@ -273,6 +336,16 @@ Browser and DNS telemetry require explicitly provisioned local sensor
 credentials. Follow `browser-extension/README.md` and `dns-sensor/README.md`
 rather than placing sensor tokens in tracked files.
 
+## Isolated lab use
+
+For training, use an explicitly authorized test network and a separate checkout
+and database. Set `SENTINELIP_DATABASE_PATH` to an absolute path in a dedicated
+lab directory before starting the lab Core. Keep lab credentials and sensor
+configuration separate from operational credentials; use different local ports
+if an operational instance is running. Do not point lab tests at an operational
+database. The Quick Start above describes development defaults, not isolation
+by itself.
+
 ## Tests
 
 Run the backend suite from the repository root:
@@ -303,6 +376,13 @@ node --test tests/*.test.js
 npm run build
 ```
 
+The clean source archive for checkpoint `d69b4e6` was checked on 2026-11-28:
+570 files, including 156 backend `test_*.py` files under `tests/` and 32
+frontend `*.test.js` files. ZIP integrity and SHA-256 matched the supplied
+checksum. The local Python 3.14.7 environment reported no broken requirements
+via `pip check`. These are source and environment checks, not test-suite results.
+A full regression run for this checkpoint remains unconfirmed.
+
 At local source checkpoint `1eec263` (2026-11-07), the frontend checks were
 reported as **194/194 Node tests passing**, with ESLint and Vite build PASS
 on Kali Linux. This is a **frontend-only** verification; it is not a complete
@@ -320,7 +400,7 @@ At the earlier Release Readiness 01 checkpoint, the verified baseline was:
 ## Releases
 
 Latest tagged source release at this documentation update: **v1.0.1**
-(2026-11-06). The current `main` development checkpoint `1eec263` is newer,
+(2026-11-06). The development source checkpoint `d69b4e6` is newer,
 but it is **not** a new tagged release.
 
 The v1.0.1 source archive has been verified against the Git release tag:
@@ -338,7 +418,7 @@ See [CHANGELOG.md](CHANGELOG.md) for release notes and verification scope.
 
 SentinelIP is under active development.
 
-The current architecture provides a tested defensive foundation for network
+The current architecture builds on a historically tested defensive foundation for network
 visibility, monitoring, assessment, threat review, correlation, incident
 review, and bounded optional runtime coordination.
 
